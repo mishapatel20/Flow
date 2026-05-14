@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flow · Private Chat</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); height: 100vh; overflow: hidden; }
+        .login-container { display: flex; justify-content: center; align-items: center; height: 100vh; }
+        .login-card { background: white; padding: 40px; border-radius: 24px; text-align: center; width: 90%; max-width: 350px; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
+        .login-card h1 { color: #667eea; margin-bottom: 8px; }
+        .login-card p { color: #666; margin-bottom: 20px; }
+        .login-card input { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 12px; font-size: 16px; }
+        .login-card button { width: 100%; padding: 12px; background: #667eea; color: white; border: none; border-radius: 12px; font-size: 16px; cursor: pointer; transition: transform 0.1s; }
+        .login-card button:hover { transform: scale(1.01); }
+        .error { color: #e74c3c; margin-top: 12px; font-size: 14px; }
+        .chat-container { display: flex; height: 100vh; background: white; }
+        .sidebar { width: 280px; background: #2c3e50; color: white; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 20px; background: #34495e; display: flex; justify-content: space-between; align-items: center; }
+        .sidebar-header button { background: #e74c3c; color: white; border: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+        .user-list { flex: 1; overflow-y: auto; padding: 12px; }
+        .user-item { padding: 12px; margin-bottom: 8px; background: #34495e; border-radius: 12px; cursor: pointer; transition: 0.2s; }
+        .user-item:hover { background: #3d5a6c; transform: translateX(2px); }
+        .main-chat { flex: 1; display: flex; flex-direction: column; background: #f8f9fa; }
+        .chat-header { padding: 20px; background: white; border-bottom: 1px solid #e0e0e0; }
+        .chat-header h3 { margin-bottom: 4px; }
+        .online-status { font-size: 13px; color: #2ecc71; }
+        .offline { color: #95a5a6; }
+        .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+        .message { max-width: 70%; display: flex; flex-direction: column; animation: fadeIn 0.2s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .message-own { align-self: flex-end; }
+        .message-other { align-self: flex-start; }
+        .message-header { font-size: 12px; margin-bottom: 4px; color: #888; display: flex; gap: 8px; }
+        .message-text { background: white; padding: 10px 16px; border-radius: 18px; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .message-own .message-text { background: linear-gradient(135deg, #667eea, #764ba2); color: white; }
+        .typing-indicator { padding: 10px 20px; font-size: 13px; color: #999; font-style: italic; background: white; border-top: 1px solid #e0e0e0; }
+        .input-area { padding: 20px; background: white; border-top: 1px solid #e0e0e0; display: flex; gap: 12px; }
+        .input-area input { flex: 1; padding: 12px; border: 2px solid #e0e0e0; border-radius: 30px; font-size: 14px; transition: 0.2s; }
+        .input-area input:focus { outline: none; border-color: #667eea; }
+        .input-area button { padding: 12px 28px; background: #667eea; color: white; border: none; border-radius: 30px; cursor: pointer; font-weight: bold; }
+        .input-area button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .hidden { display: none; }
+        .welcome { text-align: center; color: #999; padding: 40px; }
+    </style>
+</head>
+<body>
+
+<!-- Login Screen -->
+<div id="loginScreen">
+    <div class="login-container">
+        <div class="login-card">
+            <h1>🌸 Flow</h1>
+            <p>Private 1-on-1 chat</p>
+            <input type="text" id="username" placeholder="Username" autocomplete="off">
+            <button id="joinBtn">Join Chat</button>
+            <div id="loginError" class="error"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Chat Screen -->
+<div id="chatScreen" class="chat-container hidden">
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <span><strong>Flow</strong></span>
+            <button id="logoutBtn">Logout</button>
+        </div>
+        <div id="userList" class="user-list">Loading...</div>
+    </div>
+    <div class="main-chat">
+        <div class="chat-header">
+            <h3 id="partnerName">Select a user</h3>
+            <span id="partnerStatus" class="online-status offline">Offline</span>
+        </div>
+        <div id="messages" class="messages">
+            <div class="welcome">👈 Click a user to start chatting</div>
+        </div>
+        <div id="typingIndicator" class="typing-indicator hidden"></div>
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Type a message..." disabled>
+            <button id="sendBtn" disabled>Send</button>
+        </div>
+    </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+    let socket;
+    let currentUser = null;
+    let currentPartner = null;
+    let typingTimeout = null;
+
+    // DOM
+    const loginScreen = document.getElementById('loginScreen');
+    const chatScreen = document.getElementById('chatScreen');
+    const usernameInput = document.getElementById('username');
+    const joinBtn = document.getElementById('joinBtn');
+    const loginError = document.getElementById('loginError');
+    const userListDiv = document.getElementById('userList');
+    const messagesDiv = document.getElementById('messages');
+    const messageInput = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const partnerNameSpan = document.getElementById('partnerName');
+    const partnerStatusSpan = document.getElementById('partnerStatus');
+    const typingDiv = document.getElementById('typingIndicator');
+    const logoutBtn = document.getElementById('logoutBtn');
+
+    // Helper
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function formatTime(iso) {
+        return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function addMessage(msg, isOwn) {
+        const div = document.createElement('div');
+        div.className = `message ${isOwn ? 'message-own' : 'message-other'}`;
+        div.innerHTML = `
+            <div class="message-header">
+                <span>${isOwn ? 'You' : escapeHtml(msg.from)}</span>
+                <span>${formatTime(msg.timestamp)}</span>
+            </div>
+            <div class="message-text">${escapeHtml(msg.text)}</div>
+        `;
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function loadMessages(partner) {
+        socket.emit('getMessages', partner, (msgs) => {
+            messagesDiv.innerHTML = '';
+            if (msgs.length === 0) {
+                messagesDiv.innerHTML = '<div class="welcome">✨ No messages yet. Say hi!</div>';
+            } else {
+                msgs.forEach(m => addMessage(m, m.from === currentUser));
+            }
+        });
+    }
+
+    function openChat(partner) {
+        if (!partner) return;
+        currentPartner = partner;
+        partnerNameSpan.innerText = partner;
+        partnerStatusSpan.innerText = 'Online';
+        partnerStatusSpan.classList.remove('offline');
+        messageInput.disabled = false;
+        sendBtn.disabled = false;
+        loadMessages(partner);
+        messageInput.focus();
+    }
+
+    function sendMessage() {
+        const text = messageInput.value.trim();
+        if (!text || !currentPartner) return;
+        socket.emit('privateMessage', { to: currentPartner, text }, (res) => {
+            if (res && res.success) {
+                messageInput.value = '';
+            } else {
+                console.warn('Message not sent');
+            }
+        });
+    }
+
+    function setupSocket() {
+        socket = io();
+
+        socket.on('connect', () => console.log('Connected'));
+        socket.on('disconnect', () => console.log('Disconnected'));
+
+        socket.on('userList', (users) => {
+            const others = users.filter(u => u !== currentUser);
+            if (others.length === 0) {
+                userListDiv.innerHTML = '<div class="user-item">No other users online</div>';
+                return;
+            }
+            userListDiv.innerHTML = others.map(u => `<div class="user-item" data-user="${escapeHtml(u)}">${escapeHtml(u)}</div>`).join('');
+            document.querySelectorAll('.user-item').forEach(el => {
+                el.onclick = () => openChat(el.getAttribute('data-user'));
+            });
+            // If current partner left, disable input
+            if (currentPartner && !others.includes(currentPartner)) {
+                partnerNameSpan.innerText = currentPartner + ' (offline)';
+                partnerStatusSpan.innerText = 'Offline';
+                partnerStatusSpan.classList.add('offline');
+                messageInput.disabled = true;
+                sendBtn.disabled = true;
+                currentPartner = null;
+            } else if (currentPartner && others.includes(currentPartner)) {
+                partnerStatusSpan.innerText = 'Online';
+                partnerStatusSpan.classList.remove('offline');
+                messageInput.disabled = false;
+                sendBtn.disabled = false;
+            }
+        });
+
+        socket.on('userJoined', () => socket.emit('getUsers'));
+        socket.on('userLeft', (user) => {
+            if (currentPartner === user) {
+                partnerNameSpan.innerText = user + ' left';
+                partnerStatusSpan.innerText = 'Offline';
+                partnerStatusSpan.classList.add('offline');
+                messageInput.disabled = true;
+                sendBtn.disabled = true;
+                currentPartner = null;
+            }
+            socket.emit('getUsers');
+        });
+
+        socket.on('privateMessage', (msg) => {
+            if (currentPartner === msg.from) {
+                addMessage(msg, false);
+            } else {
+                console.log(`Message from ${msg.from}`);
+            }
+        });
+
+        socket.on('userTyping', ({ from, isTyping }) => {
+            if (from === currentPartner) {
+                if (isTyping) {
+                    typingDiv.innerText = `${from} is typing...`;
+                    typingDiv.classList.remove('hidden');
+                    clearTimeout(window.typingHide);
+                    window.typingHide = setTimeout(() => typingDiv.classList.add('hidden'), 2000);
+                } else {
+                    typingDiv.classList.add('hidden');
+                }
+            }
+        });
+    }
+
+    function joinChat() {
+        const username = usernameInput.value.trim();
+        if (!username) {
+            loginError.innerText = 'Please enter a username';
+            return;
+        }
+        if (username.length > 20) {
+            loginError.innerText = 'Username too long';
+            return;
+        }
+        joinBtn.disabled = true;
+        loginError.innerText = '';
+
+        setupSocket();
+
+        socket.emit('register', username, (response) => {
+            if (response.success) {
+                currentUser = response.username;
+                loginScreen.style.display = 'none';
+                chatScreen.classList.remove('hidden');
+                socket.emit('getUsers');
+            } else {
+                loginError.innerText = response.error;
+                joinBtn.disabled = false;
+                socket.disconnect();
+            }
+        });
+    }
+
+    joinBtn.onclick = joinChat;
+    usernameInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') joinChat(); });
+    sendBtn.onclick = sendMessage;
+    messageInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+    messageInput.addEventListener('input', () => {
+        if (!currentPartner) return;
+        socket.emit('typing', { to: currentPartner, isTyping: true });
+        if (typingTimeout) clearTimeout(typingTimeout);
+        typingTimeout = setTimeout(() => {
+            socket.emit('typing', { to: currentPartner, isTyping: false });
+        }, 1000);
+    });
+    logoutBtn.onclick = () => {
+        if (socket) socket.disconnect();
+        window.location.reload();
+    };
+</script>
+</body>
+</html>
