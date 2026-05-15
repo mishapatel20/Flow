@@ -25,4 +25,4 @@ Users can register with a username, see who's online, and have private conversat
 | **Real‑time**| WebSockets (Socket.IO)                          |
 | **Storage** | In‑memory (Map) – can be swapped for MongoDB/PostgreSQL |
 
-## 📁 Project Structure
+
