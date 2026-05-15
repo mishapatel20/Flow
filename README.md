@@ -3,9 +3,6 @@
 A real‑time private messaging application built with **Node.js**, **Express**, **Socket.IO**, and vanilla JavaScript.  
 Users can register with a username, see who's online, and have private conversations with typing indicators and message history.
 
-![Flow Chat Demo](https://via.placeholder.com/800x400?text=Flow+Chat+Demo)  
-*(Add a screenshot or GIF here later)*
-
 ## ✨ Features
 
 - 🔐 **Simple username‑based login** (no password required – ideal for demo/portfolio)
